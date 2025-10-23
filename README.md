@@ -70,6 +70,277 @@ The dashboard uses the **LTTB algorithm** for data decimation, which:
 5. Gradient Optimization: Uses LinearGradient for smooth area fills
 6. Rolling Statistics: Pre-calculated for HRV bands (7-day window)
 
+## Architecture
+
+### Project Structure
+
+```
+lib/
+├── core/
+│   └── theme/              # Centralized theming system
+│       ├── app_theme.dart  # Dark theme configuration
+│       └── colors.dart     # Color palette constants
+├── models/                 # Data models
+│   ├── biometric_data.dart # Container for biometrics + journals
+│   ├── biometric_entry.dart# Single biometric data point
+│   ├── journal_entry.dart  # User journal entry
+│   └── metric_type.dart    # Enum for HRV/RHR/Steps
+├── screens/
+│   └── dashboard_screen.dart # Main UI screen
+├── services/               # Business logic layer
+│   ├── biometric_service.dart # Data fetching + caching
+│   ├── data_cache.dart    # In-memory cache (5min TTL)
+│   └── data_service.dart  # Mock API with simulated latency
+├── utils/                  # Pure functions
+│   ├── data_decimator.dart # LTTB algorithm implementation
+│   └── date_formatter.dart # Date utilities
+└── widgets/                # Reusable UI components
+    ├── error_widget.dart   # Error state with retry
+    ├── loading_shimmer.dart# Skeleton loading state
+    ├── metric_card.dart    # Summary statistic cards
+    ├── range_selector.dart # 7d/30d/90d toggle buttons
+    ├── synchronized_charts.dart # Main chart widget
+    └── time_series_chart.dart   # (deprecated in favor of synchronized_charts)
+```
+
+### Component Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      Presentation Layer                      │
+│  ┌──────────────────┐      ┌──────────────────────────┐    │
+│  │ DashboardScreen  │──────│  SynchronizedCharts      │    │
+│  │                  │      │  - 3 synced LineCharts   │    │
+│  │ - MetricCards    │      │  - Pan/Zoom gestures     │    │
+│  │ - RangeSelector  │      │  - Touch indicators      │    │
+│  │ - Error/Loading  │      │  - Journal annotations   │    │
+│  └──────────────────┘      └──────────────────────────┘    │
+└─────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────┐
+│                     Business Logic Layer                     │
+│  ┌──────────────────┐      ┌──────────────────────────┐    │
+│  │BiometricService  │──────│     DataCache            │    │
+│  │                  │      │  - In-memory storage     │    │
+│  │ - fetchData()    │      │  - TTL: 5 minutes        │    │
+│  │ - Error handling │      │  - Key: date range       │    │
+│  │ - Retry logic    │      └──────────────────────────┘    │
+│  └──────────────────┘                                       │
+└─────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────┐
+│                        Data Layer                            │
+│  ┌──────────────────┐      ┌──────────────────────────┐    │
+│  │  DataService     │      │   DataDecimator          │    │
+│  │                  │      │                          │    │
+│  │ - Mock API       │      │  - LTTB algorithm        │    │
+│  │ - JSON assets    │      │  - Rolling statistics    │    │
+│  │ - 700-1200ms lag │      │  - Min/max preservation  │    │
+│  │ - 10% fail rate  │      └──────────────────────────┘    │
+│  └──────────────────┘                                       │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Key Components & Responsibilities
+
+#### **1. DashboardScreen** (`lib/screens/dashboard_screen.dart`)
+**Role**: Main orchestrator and UI container
+
+- Manages app-level state (date range, loading, errors)
+- Coordinates between BiometricService and child widgets
+- Handles range switching (7d/30d/90d)
+- Displays metric summary cards (avg HRV, RHR, steps)
+- Provides refresh functionality
+
+**Key Methods**:
+- `_loadData()` - Fetches and filters biometric data
+- `_handleRangeChange()` - Updates date range and reloads
+- `_calculateStats()` - Computes summary metrics
+
+#### **2. SynchronizedCharts** (`lib/widgets/synchronized_charts.dart`)
+**Role**: Interactive chart visualization with gesture support
+
+- Renders 3 synchronized LineCharts (HRV, RHR, Steps)
+- Implements native pan/zoom with `FlTransformationConfig`
+- Shared `TransformationController` across all 3 charts
+- Manual zoom buttons (1x/2x/4x) synced with gesture zoom
+- Crosshair tooltips with journal data integration
+- Long-press to view journal details in modal
+
+**Key Features**:
+- Touch synchronization via shared `touchedIndex` state
+- Data decimation via `DataDecimator.decimateLTTB()`
+- Rolling mean/std dev bands for HRV chart
+- Vertical markers for journal entries with mood emojis
+
+#### **3. BiometricService** (`lib/services/biometric_service.dart`)
+**Role**: Data fetching abstraction with caching
+
+- Wraps `DataService` with cache layer
+- Returns `BiometricData` (biometrics + journals)
+- Filters data by date range
+- Handles errors and retries
+- Cache TTL: 5 minutes
+
+**API**:
+```dart
+Future<BiometricData> fetchBiometricData({
+  required DateTime startDate,
+  required DateTime endDate,
+}) async
+```
+
+#### **4. DataDecimator** (`lib/utils/data_decimator.dart`)
+**Role**: High-performance data reduction
+
+**LTTB Algorithm** (Largest Triangle Three Buckets):
+- Input: List of FlSpot (x, y coordinates)
+- Output: Decimated list preserving visual characteristics
+- Time Complexity: O(n)
+- Guarantees: Preserves min/max, maintains trend visibility
+
+**Additional Functions**:
+- `calculateRollingMean()` - 7-day moving average for HRV
+- `calculateRollingStdDev()` - Standard deviation bands
+- `getMinMax()` - Efficient min/max extraction
+
+### Data Flow
+
+```
+┌──────────────┐
+│   User Tap   │  Select "30d" range
+└──────┬───────┘
+       ↓
+┌──────────────────────────────────────────────┐
+│          DashboardScreen.setState()          │
+│  - Updates _selectedRange                    │
+│  - Calculates startDate/endDate              │
+│  - Calls _loadData()                         │
+└──────┬───────────────────────────────────────┘
+       ↓
+┌──────────────────────────────────────────────┐
+│      BiometricService.fetchBiometricData()   │
+│  - Checks DataCache for existing data        │
+│  - Cache miss → calls DataService            │
+│  - Cache hit → returns cached BiometricData  │
+└──────┬───────────────────────────────────────┘
+       ↓
+┌──────────────────────────────────────────────┐
+│       DataService.loadBiometricData()        │
+│  - Loads JSON from assets/                   │
+│  - Simulates 700-1200ms latency              │
+│  - 10% chance of throwing error              │
+│  - Returns BiometricData                     │
+└──────┬───────────────────────────────────────┘
+       ↓
+┌──────────────────────────────────────────────┐
+│         Filter by Date Range                 │
+│  - biometrics.where((e) => e.date >= start)  │
+│  - Map journal entries to dates              │
+└──────┬───────────────────────────────────────┘
+       ↓
+┌──────────────────────────────────────────────┐
+│        DashboardScreen.build()               │
+│  - Pass filtered data to SynchronizedCharts  │
+│  - Display MetricCards with stats            │
+└──────┬───────────────────────────────────────┘
+       ↓
+┌──────────────────────────────────────────────┐
+│     SynchronizedCharts.buildChart()          │
+│  - Convert BiometricEntry → FlSpot           │
+│  - Apply LTTB decimation (if > 100 points)   │
+│  - Calculate rolling statistics (HRV only)   │
+│  - Render 3 LineCharts with fl_chart         │
+└──────────────────────────────────────────────┘
+```
+
+### State Management
+
+**Approach**: `StatefulWidget` with `setState()`
+
+**Rationale**:
+- Simple, predictable state updates
+- No external dependencies (Provider, BLoC, Riverpod)
+- Appropriate for single-screen app
+- Easy to understand and maintain
+
+**State Locations**:
+1. **DashboardScreen**:
+   - `_selectedRange` - Current date range (7d/30d/90d)
+   - `_isLoading` - Loading state
+   - `_error` - Error message (if any)
+   - `_biometricData` - Fetched data
+   - `_showLargeDataset` - Test mode toggle
+
+2. **SynchronizedCharts**:
+   - `touchedIndex` - Currently touched data point
+   - `_transformationController` - Pan/zoom state
+   - `_zoomLevel` - Manual zoom level (1x/2x/4x)
+
+**Cache Layer**: `DataCache` (singleton)
+- In-memory Map<String, CachedData>
+- TTL: 5 minutes per entry
+- Key format: "startDate-endDate"
+
+### Recent Enhancements
+
+#### **1. Native Pan/Zoom Gestures** ✅
+- **Before**: Custom `SingleChildScrollView` with manual zoom buttons
+- **After**: fl_chart's `FlTransformationConfig` with native gestures
+- **Benefits**:
+  - Pinch-to-zoom on mobile
+  - Smooth pan gestures
+  - Synced across all 3 charts
+  - Bidirectional sync with manual zoom buttons
+
+**Implementation** (lib/widgets/synchronized_charts.dart:624-629):
+```dart
+transformationConfig: FlTransformationConfig(
+  scaleAxis: FlScaleAxis.horizontal,
+  minScale: 1.0,
+  maxScale: 4.0,
+  transformationController: _transformationController,
+),
+```
+
+#### **2. Netlify Deployment Support** ✅
+- **Files Added**:
+  - `netlify.toml` - Build configuration
+  - `web/_redirects` - SPA routing rules
+  - `deploy.sh` / `deploy.bat` - Build scripts
+  - `DEPLOYMENT.md` - Deployment guide
+  - `TROUBLESHOOTING.md` - Debug guide
+
+- **Fixes Applied**:
+  - Disabled service worker (`--pwa-strategy=none`)
+  - Added loading indicator to index.html
+  - Error handling with 30s timeout
+  - CORS headers for CanvasKit
+
+#### **3. Enhanced Error Handling** ✅
+- **web/index.html**: JavaScript error catching
+- **Timeout detection**: Shows error if app doesn't load in 30s
+- **User-friendly messages**: "Retry" button on failures
+- **Console logging**: All errors logged for debugging
+
+### Technology Stack
+
+| Category | Technology | Version | Purpose |
+|----------|-----------|---------|---------|
+| **Framework** | Flutter | 3.32.2 | Cross-platform UI |
+| **Language** | Dart | 3.8.1 | Programming language |
+| **Charts** | fl_chart | 0.70.2 | Time-series visualization |
+| **State** | Provider | 6.1.1 | (Not currently used) |
+| **HTTP** | http | 1.1.0 | (For future API calls) |
+| **Formatting** | intl | 0.19.0 | Date/number formatting |
+| **Collections** | collection | 1.18.0 | List utilities |
+
+**Why These Choices**:
+- **fl_chart**: Best Flutter charting library for time-series
+- **No state management lib**: setState() sufficient for demo
+- **Mock data**: Demonstrates real-world handling without backend
+- **Dark theme**: Reduces eye strain for data-heavy UIs
+
 ### Installation
 
 ```bash
