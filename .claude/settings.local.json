@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(tree:*)",
+      "Bash(flutter analyze:*)",
+      "WebSearch",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:stackoverflow.com)",
+      "WebFetch(domain:pub.dev)",
+      "Bash(flutter pub:*)",
+      "Bash(cat:*)",
+      "Bash(flutter build:*)",
+      "Bash(chmod:*)",
+      "Bash(flutter --version:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

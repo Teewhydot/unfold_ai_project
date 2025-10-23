@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="Biometrics Dashboard - A high-performance data visualization app for tracking health metrics.">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Biometrics Dashboard">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>Biometrics Dashboard</title>
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #0A0E27;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    #loading {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      background-color: #0A0E27;
+      z-index: 9999;
+    }
+
+    .spinner {
+      width: 50px;
+      height: 50px;
+      border: 3px solid rgba(255, 255, 255, 0.1);
+      border-top: 3px solid #4A90E2;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+
+    #loading-text {
+      margin-top: 20px;
+      color: #8E94A0;
+      font-size: 14px;
+    }
+
+    #error-container {
+      display: none;
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background-color: #1A1F3A;
+      border: 1px solid #2A3355;
+      border-radius: 12px;
+      padding: 30px;
+      max-width: 500px;
+      color: #E5E7EB;
+      text-align: center;
+    }
+
+    #error-title {
+      font-size: 18px;
+      font-weight: bold;
+      color: #EF4444;
+      margin-bottom: 10px;
+    }
+
+    #error-message {
+      font-size: 14px;
+      color: #8E94A0;
+      margin-bottom: 20px;
+      line-height: 1.5;
+    }
+
+    .retry-button {
+      background-color: #4A90E2;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .retry-button:hover {
+      background-color: #357ABD;
+    }
+  </style>
+</head>
+<body>
+  <!-- Loading indicator -->
+  <div id="loading">
+    <div class="spinner"></div>
+    <div id="loading-text">Loading Biometrics Dashboard...</div>
+  </div>
+
+  <!-- Error container -->
+  <div id="error-container">
+    <div id="error-title">Failed to Load Application</div>
+    <div id="error-message">
+      An error occurred while loading the application. Please check the browser console for details.
+    </div>
+    <button class="retry-button" onclick="location.reload()">Retry</button>
+  </div>
+
+  <script>
+    // Error handling
+    window.addEventListener('error', function(e) {
+      console.error('Global error:', e.error || e.message);
+      document.getElementById('loading').style.display = 'none';
+      document.getElementById('error-container').style.display = 'block';
+      document.getElementById('error-message').textContent =
+        e.error?.message || e.message || 'Unknown error occurred';
+    });
+
+    // Remove loading indicator after Flutter loads
+    window.addEventListener('flutter-first-frame', function() {
+      document.getElementById('loading').style.display = 'none';
+    });
+
+    // Fallback timeout (if flutter doesn't load in 30 seconds)
+    setTimeout(function() {
+      if (document.getElementById('loading').style.display !== 'none') {
+        console.error('Flutter failed to load within 30 seconds');
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('error-container').style.display = 'block';
+        document.getElementById('error-message').textContent =
+          'Application took too long to load. This might be a network issue or the app failed to initialize.';
+      }
+    }, 30000);
+  </script>
+
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
